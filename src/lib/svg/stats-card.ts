@@ -84,14 +84,16 @@ function renderCompactCard(
   return `<svg width="${W}" height="${cardHeight}" viewBox="0 0 ${W} ${cardHeight}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${title}">
   <title>${title}</title>
   <style>
-    .c-title { font: 600 ${TITLE_FS}px 'Segoe UI', Ubuntu, Sans-Serif; fill: ${theme.title}; animation: cFadeIn .8s ease-in-out forwards; }
+    .c-title { font: 600 ${TITLE_FS}px 'Segoe UI', Ubuntu, Sans-Serif; fill: ${theme.title}; animation: cFadeIn .7s ease-out forwards; }
     .c-label { font: 400 10px 'Segoe UI', Ubuntu, Sans-Serif; fill: ${theme.text}; opacity: 0.45; letter-spacing: 0.3px; }
     .c-value { font: 700 17px 'Segoe UI', Ubuntu, Sans-Serif; fill: ${theme.text}; }
     .c-emoji { font: normal 15px sans-serif; }
-    .c-cell { opacity: 0; animation: cFadeIn .3s ease-in-out forwards; }
-    @keyframes cFadeIn { from { opacity: 0 } to { opacity: 1 } }
+    .c-cell { opacity: 0; animation: cellIn .32s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    @keyframes cFadeIn { from { opacity: 0 } }
+    @keyframes cellIn { from { opacity: 0; transform: translateY(4px) } to { opacity: 1 } }
     @media (prefers-reduced-motion: reduce) {
-      .c-cell, .c-title { animation: none !important; opacity: 1; }
+      .c-cell, .c-title { animation: none !important; }
+      .c-cell { opacity: 1; }
     }
   </style>
   <rect x="0.5" y="0.5" rx="${rx}" ry="${rx}" width="${W - 1}" height="${cardHeight - 1}" fill="${theme.bg}"${border}/>
@@ -159,7 +161,7 @@ export function renderCard(
       const y = statsStartY + i * ROW_H;
       const iconX = PAD_X;
       const textX = PAD_X + (showIcons ? TEXT_ICON_PAD : 0);
-      const delay = i * 150;
+      const delay = i * 80;
 
       const iconSvg = showIcons
         ? `<svg x="${iconX}" y="${y}" width="${ICON_SIZE}" height="${ICON_SIZE}" viewBox="0 0 16 16" fill="${theme.icon}"><path d="${ICONS[stat.icon] ?? ""}"/></svg>`
@@ -221,21 +223,22 @@ export function renderCard(
   return `<svg width="${CARD_WIDTH}" height="${cardHeight}" viewBox="0 0 ${CARD_WIDTH} ${cardHeight}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${title}">
   <title>${title}</title>
   <style>
-    .title { font: 600 ${TITLE_FS}px 'Segoe UI', Ubuntu, Sans-Serif; fill: ${theme.title}; animation: fadeIn .8s ease-in-out forwards; }
+    .title { font: 600 ${TITLE_FS}px 'Segoe UI', Ubuntu, Sans-Serif; fill: ${theme.title}; animation: fadeIn .7s ease-out forwards; }
     .label { font: 400 ${LABEL_FS}px 'Segoe UI', Ubuntu, Sans-Serif; fill: ${theme.text}; }
     .value { font: 700 ${LABEL_FS}px 'Segoe UI', Ubuntu, Sans-Serif; fill: ${theme.text}; }
     .trend-text { font: 700 ${TREND_FS}px 'Segoe UI', Ubuntu, Sans-Serif; }
-    .ring-grade { font: 800 ${RING_GRADE_FS}px 'Segoe UI', Ubuntu, Sans-Serif; fill: ${theme.title}; }
-    .ring-pct { font: 600 ${RING_PCT_FS}px 'Segoe UI', Ubuntu, Sans-Serif; fill: ${theme.text}; opacity: 0.7; }
-    .row   { opacity: 0; animation: fadeIn .3s ease-in-out forwards; }
-    .ring-progress { animation: ringFill 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-    @keyframes fadeIn { from { opacity: 0 } to { opacity: 1 } }
+    .ring-grade { font: 800 ${RING_GRADE_FS}px 'Segoe UI', Ubuntu, Sans-Serif; fill: ${theme.title}; animation: fadeIn .35s ease-out 1.05s backwards; }
+    .ring-pct { font: 600 ${RING_PCT_FS}px 'Segoe UI', Ubuntu, Sans-Serif; fill: ${theme.text}; opacity: 0.7; animation: fadeIn .35s ease-out 1.2s backwards; }
+    .row   { opacity: 0; animation: rowIn .38s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    .ring-progress { animation: ringFill 1.1s cubic-bezier(0.45, 0, 0.13, 1) 0.2s forwards; }
+    @keyframes fadeIn { from { opacity: 0 } }
+    @keyframes rowIn { from { opacity: 0; transform: translateY(6px) } to { opacity: 1 } }
     @keyframes ringFill {
       from { stroke-dashoffset: ${2 * Math.PI * RING_R}; }
     }
     @media (prefers-reduced-motion: reduce) {
-      .row, .title { animation: none !important; opacity: 1; }
-      .ring-progress { animation: none !important; }
+      .row, .title, .ring-grade, .ring-pct, .ring-progress { animation: none !important; }
+      .row { opacity: 1; }
     }
   </style>
   <rect x="0.5" y="0.5" rx="${rx}" ry="${rx}" width="${CARD_WIDTH - 1}" height="${cardHeight - 1}" fill="${theme.bg}"${border}/>

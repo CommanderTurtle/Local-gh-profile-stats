@@ -40,6 +40,9 @@
 //   --bg --text --title-color --icon-color --border-color      (card, langs, mini, sparkline)
 //   --bg --text --panel --muted --accent --border              (profile, repo, png)
 //   --out <dir>                   default: out      --png    also rasterise
+//   --motion false                still vector: the frame the animations end on,
+//                                 with the animation CSS removed (a PNG is always
+//                                 that frame; motion itself stays in the SVG)
 //
 // Auth: GITHUB_TOKEN / GH_TOKEN / GITHUB_ACCESS_TOKEN, else `gh auth token`.
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -57,6 +60,7 @@ const { sanitizeUsername, sanitizeHexParam, parseFiniteFloat } = loadRoute("lib/
 const { THEME_DEFINITIONS } = loadRoute("lib/themes/configs/index.ts");
 const card = loadRoute("lib/profile-card.ts");
 const { LANG_CHART_LAYOUTS } = loadRoute("lib/types.ts");
+const { freezeAnimations } = loadRoute("lib/svg/animation.ts");
 
 const THEME_KEYS = THEME_DEFINITIONS.map((t) => t.key);
 // The stat keys /api/card reads for ?hide= and ?order= (src/lib/svg/stats-fields.ts).
@@ -437,6 +441,11 @@ function routeName(kind, variant, ext) {
 
 const outDir = path.resolve(one(flags.out, "out"));
 mkdirSync(outDir, { recursive: true });
+// Motion belongs to the vector, so a still is a vector choice too: --motion false
+// rewrites the stylesheet to the frame every animation ends on. The PNG path
+// already does this internally, so a preview is identical either way.
+if (flags.motion && !["true", "false"].includes(flags.motion)) usage("--motion takes true or false");
+const still = flags.motion === "false" ? freezeAnimations : (svg) => svg;
 // Only pulls in the @resvg/resvg-js native binding when a preview is asked for.
 const svgToPng = flags.png ? loadRoute("lib/svg-to-png.ts").svgToPng : null;
 // lang options come straight from the same shape the route builds.
@@ -477,20 +486,21 @@ for (const kind of kinds) {
       if (result.ext === "svg" && !result.text.startsWith("<svg")) {
         usage(`${kind} returned no <svg> document: ${result.text.slice(0, 120)}`);
       }
-      writeFileSync(file, result.bytes ? Buffer.from(result.bytes) : result.text);
+      const text = result.bytes ? result.text : still(result.text);
+      writeFileSync(file, result.bytes ? Buffer.from(result.bytes) : text);
       const label = variant || kind;
-      record(file, result.bytes?.length ?? Buffer.byteLength(result.text), label);
+      record(file, result.bytes?.length ?? Buffer.byteLength(text), label);
       if (result.status !== 200) {
         const body = result.text ? result.text.replace(/<style[\s\S]*?<\/style>/g, " ") : "";
         const note = body ? ` - ${body.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 90)}` : "";
         console.error(`  ! ${path.basename(file)}: HTTP ${result.status}${note}`);
       }
-      if (svgToPng && result.ext === "svg") preview(file, result.text, label);
+      if (svgToPng && result.ext === "svg") preview(file, text, label);
       continue;
     }
     const subject = kind === "repo" ? `${repoArg.owner}-${repoArg.repo}` : username;
     const file = path.join(outDir, `${kind}-${subject}-${variant}.svg`);
-    const svg = render[kind](variant);
+    const svg = still(render[kind](variant));
     if (!svg.startsWith("<svg")) usage(`${kind}/${variant} did not produce an <svg> document`);
     writeFileSync(file, svg);
     record(file, svg.length, variant);

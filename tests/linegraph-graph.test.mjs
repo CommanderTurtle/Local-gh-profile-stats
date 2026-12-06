@@ -67,3 +67,21 @@ test('short windows get hover-readable points, empty data gets the error card', 
   const empty = renderLineGraph([], summarizeDays([], 0, 0), theme, { ...base, days: 365 });
   assert.match(empty, /No activity data available/);
 });
+
+// The entrance animation has to end on the picture the renderer draws: the line
+// carries the end of its own sweep as attributes, and the stylesheet only ever
+// describes where an element starts hidden.
+test('the line draws itself in from the left and holds its final path', () => {
+  const days = series(Array.from({ length: 200 }, (_, i) => (i % 9) * 4 + (i % 5)));
+  const svg = renderLineGraph(days, summarizeDays(days, 18, 70), theme, { ...base, days: 200 });
+  const line = svg.match(/<path[^>]*fill="none"[^>]*>/)[0];
+  assert.match(line, /pathLength="1"/);
+  assert.match(line, /stroke-dasharray="1"/);
+  assert.match(line, /stroke-dashoffset="0"/);
+  const sheet = svg.match(/<style>([\s\S]*?)<\/style>/)[1];
+  // Both keyframes stop at the hidden start: the line rests at dashoffset 0 and the
+  // fades rest at full opacity, so naming an end state here would only ever be
+  // missed by the rasteriser.
+  assert.match(sheet, /@keyframes lgDraw \{ from \{ stroke-dashoffset: 1; \} \}/);
+  assert.match(sheet, /@keyframes lgFade \{ from \{ opacity: 0; \} \}/);
+});

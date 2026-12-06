@@ -246,6 +246,13 @@ export function renderLineGraph(
   const border = options.hide_border ? "" : ` stroke="${theme.border}" stroke-width="1"`;
   const aria = `${metricWord} over the last ${recent.length} days, ${summary.total} total`;
 
+  // Entrance: the line draws itself in from the left (the path starts at the oldest
+  // day), and the area, points and axis labels fade in once it is under way. The
+  // hidden start is a dash as long as the path, which `pathLength` lets one number
+  // describe. Every animated element's final state is its static value and no
+  // keyframe names an end state, so what the browser holds at the end is exactly the
+  // frame the rasteriser -- which runs no CSS animation -- draws.
+
   return `<svg width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${escapeXml(aria)}">
   <title>${escapeXml(`${eyebrow}: ${totalText} ${metricWord}`)}</title>
   <style>
@@ -256,8 +263,12 @@ export function renderLineGraph(
     .lg-stat-label { font: 400 10px 'Segoe UI', Ubuntu, sans-serif; fill: ${theme.text}; opacity: 0.55; }
     .lg-axis { font: 400 10px 'Segoe UI', Ubuntu, sans-serif; fill: ${theme.text}; opacity: 0.45; }
     .lg-fade { animation: lgFade .7s ease-out forwards; }
-    @media (prefers-reduced-motion: reduce) { .lg-fade { animation: none; opacity: 1; } }
-    @keyframes lgFade { from { opacity: 0; } to { opacity: 1; } }
+    .lg-draw { animation: lgDraw 1s ease-out forwards; }
+    /* arrives after the sweep; fill-mode both also covers the delay, or these rest visible until it elapses */
+    .lg-late { animation-delay: .35s; animation-fill-mode: both; }
+    @media (prefers-reduced-motion: reduce) { .lg-fade, .lg-draw { animation: none; } }
+    @keyframes lgFade { from { opacity: 0; } }
+    @keyframes lgDraw { from { stroke-dashoffset: 1; } }
   </style>
   <defs>
     <linearGradient id="lgFill" x1="0" y1="0" x2="0" y2="1">
@@ -278,11 +289,13 @@ export function renderLineGraph(
     <rect x="${PAD_X}" y="${top}" width="${contentW}" height="${baseline - top}" fill="url(#lgDots)"/>
     ${gridLines}
     ${ticks.map((t) => `<line x1="${t.x}" y1="${top}" x2="${t.x}" y2="${baseline}" stroke="${theme.border}" stroke-width="1" stroke-opacity="0.3"/>`).join("")}
-    <path d="${area}" fill="url(#lgFill)"/>
-    <path d="${line}" fill="none" stroke="${lineColor}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-    ${dots}
+    <path class="lg-fade lg-late" d="${area}" fill="url(#lgFill)"/>
+    <path class="lg-draw" d="${line}" pathLength="1" stroke-dasharray="1" stroke-dashoffset="0" fill="none" stroke="${lineColor}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    ${dots ? `<g class="lg-fade lg-late">${dots}</g>` : ""}
   </g>
+  <g class="lg-fade lg-late">
   ${ticks.map((t) => `<text x="${t.x}" y="${HEIGHT - 7}" class="lg-axis">${escapeXml(t.label)}</text>`).join("\n  ")}
-  <circle cx="${lastX}" cy="${points[points.length - 1].y}" r="3.6" fill="${lineColor}" stroke="${theme.bg}" stroke-width="1"/>
+    <circle cx="${lastX}" cy="${points[points.length - 1].y}" r="3.6" fill="${lineColor}" stroke="${theme.bg}" stroke-width="1"/>
+  </g>
 </svg>`;
 }
