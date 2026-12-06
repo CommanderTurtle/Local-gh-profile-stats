@@ -18,6 +18,16 @@ function getGitHubToken(): string | undefined {
   return undefined;
 }
 
+function requireGitHubToken(): string {
+  const token = getGitHubToken();
+  if (!token) {
+    throw new Error(
+      "GitHub API token is not set. Configure GITHUB_TOKEN, GH_TOKEN, or GITHUB_ACCESS_TOKEN.",
+    );
+  }
+  return token;
+}
+
 function getGitHubAuthError(status: number): string {
   if (status === 401) {
     return "GitHub API authentication failed (401). Check that GITHUB_TOKEN, GH_TOKEN, or GITHUB_ACCESS_TOKEN is set and still valid.";
@@ -335,12 +345,7 @@ export async function fetchGitHubStats(
   allTime = false,
   extraOwners: string[] = [],
 ): Promise<GitHubStats> {
-  const token = getGitHubToken();
-  if (!token) {
-    throw new Error(
-      "GitHub API token is not set. Configure GITHUB_TOKEN, GH_TOKEN, or GITHUB_ACCESS_TOKEN.",
-    );
-  }
+  const token = requireGitHubToken();
 
   const extraPromise = extraOwners.length > 0 ? fetchExtraOwners(extraOwners, token) : null;
   // Don't leave a rejected extra-owner request unhandled if the user query fails first.
@@ -464,12 +469,7 @@ export async function fetchLanguageStats(
   username: string,
   extraOwners: string[] = [],
 ): Promise<LanguageStat[]> {
-  const token = getGitHubToken();
-  if (!token) {
-    throw new Error(
-      "GitHub API token is not set. Configure GITHUB_TOKEN, GH_TOKEN, or GITHUB_ACCESS_TOKEN.",
-    );
-  }
+  const token = requireGitHubToken();
 
   const extraPromise = extraOwners.length > 0 ? fetchExtraOwners(extraOwners, token) : null;
   extraPromise?.catch(() => {});
@@ -506,4 +506,271 @@ export async function fetchLanguageStats(
     ...user.repositories.nodes,
     ...extras.flatMap((owner) => owner.nodes),
   ]);
+}
+
+// ---------------------------------------------------------------------------
+// Commit-only daily series (the `metric=commits` activity line)
+//
+// GitHub's profile contribution calendar deliberately leaves fork work out
+// (docs.github.com, "Profile contributions": "The commits were made in a
+// standalone repository, not a fork"), so `fetchGitHubStats().contributionDays`
+// can never answer "did I commit to my own fork today", and
+// `ContributionsCollection` offers no per-day commit calendar to replace it
+// with. This series instead lists each repository's commits filtered to the
+// account. The stats endpoints were measured and rejected: `stats/commit_activity`
+// answers for every author (a repo where the account has no commits still
+// reported 62), and `stats/participation` answers for the repository's owner,
+// not the viewer.
+//
+// Cost: one GraphQL page per 100 repos, then one commit-list page per repo, more
+// only where the account really did 100+ commits inside the window. The repo list
+// is ordered by PUSHED_AT DESC (the newest-touchable ordering in
+// `RepositoryOrderField`, and the closest available proxy for "still active") so
+// stopping at the cap drops the least recently pushed repos. The fanout is
+// bounded by concurrency and a deadline the way `workflow-runs.ts` bounds its
+// sweep, and a repo that cannot be read (empty, moved, rate limited, unexpected
+// body) is skipped: `repos` reports how many landed so the caller can tell a
+// complete line from a partial one.
+// ---------------------------------------------------------------------------
+
+const GITHUB_API = "https://api.github.com";
+
+export const MAX_COMMIT_SERIES_REPOS = 100;
+const COMMIT_SERIES_MIN_DAYS = 30;
+const COMMIT_SERIES_MAX_DAYS = 365;
+const COMMIT_SERIES_CONCURRENCY = 6;
+const COMMIT_SERIES_FETCH_TIMEOUT_MS = 12000;
+const COMMIT_SERIES_DEADLINE_MS = 60000;
+// 100 commits per page; the author filter plus `since` means a normal repo
+// needs one page, so this only bounds a pathological history.
+const COMMIT_SERIES_MAX_PAGES_PER_REPO = 10;
+const DAY_MS = 86400000;
+
+export type CommitDaySeries = {
+  days: ContributionDay[];
+  repos: { loaded: number; total: number };
+};
+
+/** Clamp an optional caller-supplied integer, falling back when it is not one. */
+function clampCount(value: number, min: number, max: number, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(Math.max(Math.trunc(value), min), max);
+}
+
+const COMMIT_REPOS_QUERY = `
+query($username: String!, $cursor: String) {
+  repositoryOwner(login: $username) {
+    repositories(
+      first: 100
+      after: $cursor
+      ownerAffiliations: [OWNER, ORGANIZATION_MEMBER, COLLABORATOR]
+      orderBy: { field: PUSHED_AT, direction: DESC }
+    ) {
+      nodes {
+        nameWithOwner
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+}`;
+
+type CommitRepoPage = {
+  data?: {
+    repositoryOwner?: {
+      repositories: {
+        nodes: { nameWithOwner: string }[];
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      };
+    } | null;
+  };
+  errors?: { message: string }[];
+};
+
+/**
+ * Repositories whose history is listed, newest push first, capped at `limit`.
+ * Forks stay in: they are the point of this series.
+ */
+async function listCommitSeriesRepos(
+  username: string,
+  token: string,
+  limit: number,
+): Promise<string[]> {
+  const repos: string[] = [];
+  let cursor: string | null = null;
+  do {
+    const response: Response = await fetch(GITHUB_GRAPHQL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        "User-Agent": "github-profile-stats",
+      },
+      body: JSON.stringify({ query: COMMIT_REPOS_QUERY, variables: { username, cursor } }),
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(getGitHubAuthError(response.status));
+    const json: CommitRepoPage = await response.json();
+    if (json.errors) {
+      throw new Error(json.errors[0]?.message ?? "Unknown GraphQL error");
+    }
+    const owner = json.data?.repositoryOwner;
+    if (!owner) throw new Error(`User "${username}" not found`);
+    for (const node of owner.repositories.nodes ?? []) {
+      repos.push(node.nameWithOwner);
+      if (repos.length >= limit) return repos.slice(0, limit);
+    }
+    const pageInfo = owner.repositories.pageInfo;
+    if (!pageInfo.hasNextPage) break;
+    if (!pageInfo.endCursor) throw new Error("GitHub pagination did not return a cursor");
+    cursor = pageInfo.endCursor;
+  } while (repos.length < limit);
+  return repos.slice(0, limit);
+}
+
+/** The authored date GitHub credits a commit for, or null for an item it cannot read. */
+function commitAuthorDate(item: unknown): string | null {
+  if (typeof item !== "object" || item === null || !("commit" in item)) return null;
+  const commit = item.commit;
+  if (typeof commit !== "object" || commit === null || !("author" in commit)) return null;
+  const author = commit.author;
+  if (typeof author !== "object" || author === null || !("date" in author)) return null;
+  return typeof author.date === "string" ? author.date : null;
+}
+
+/**
+ * The days one repo holds commits by `author`. The listing is filtered to the
+ * account, which is what makes the line both author-exact and fork-friendly; an
+ * empty repo (409), a redirect, or a body that is not a list reads as null so the
+ * repo is skipped whole instead of contributing a partial total.
+ */
+async function fetchRepoCommitDays(
+  nameWithOwner: string,
+  author: string,
+  since: string,
+  token: string,
+  deadline: AbortSignal,
+): Promise<string[] | null> {
+  const path = `/repos/${nameWithOwner
+    .split("/")
+    .map(encodeURIComponent)
+    .join("/")}/commits`;
+  const days: string[] = [];
+  for (let page = 1; page <= COMMIT_SERIES_MAX_PAGES_PER_REPO; page++) {
+    let response: Response;
+    try {
+      response = await fetch(
+        `${GITHUB_API}${path}?author=${encodeURIComponent(author)}&since=${since}&per_page=100&page=${page}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/vnd.github+json",
+            "User-Agent": "github-profile-stats",
+          },
+          cache: "no-store",
+          signal: AbortSignal.any([
+            deadline,
+            AbortSignal.timeout(COMMIT_SERIES_FETCH_TIMEOUT_MS),
+          ]),
+        },
+      );
+    } catch {
+      // Per-repo timeout or the sweep deadline: drop this repo, keep the sweep.
+      return null;
+    }
+    if (!response.ok) return null;
+    const body: unknown = await response.json().catch(() => null);
+    if (!Array.isArray(body)) return null;
+    for (const item of body) {
+      const authored = commitAuthorDate(item);
+      if (authored === null) return null;
+      days.push(authored.slice(0, 10));
+    }
+    // A short page is the last page. `since` already stops at the window, so
+    // paging runs on only when the account committed 100+ times inside it.
+    if (body.length < 100) break;
+  }
+  return days;
+}
+
+/**
+ * Count every repo's authored commits into `tally` (date → commits) with a
+ * bounded number of requests in flight, and return how many repos answered.
+ */
+async function sweepCommitDays(
+  repos: string[],
+  author: string,
+  since: string,
+  token: string,
+  tally: Map<string, number>,
+): Promise<number> {
+  const deadline = AbortSignal.timeout(COMMIT_SERIES_DEADLINE_MS);
+  let next = 0;
+  let loaded = 0;
+  // Claimed synchronously so concurrent workers never fetch the same repo twice.
+  const claim = (): string | undefined => (next < repos.length ? repos[next++] : undefined);
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      if (deadline.aborted) return;
+      const repo = claim();
+      if (repo === undefined) return;
+      const days = await fetchRepoCommitDays(repo, author, since, token, deadline);
+      if (!days) continue;
+      loaded++;
+      for (const day of days) tally.set(day, (tally.get(day) ?? 0) + 1);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(COMMIT_SERIES_CONCURRENCY, repos.length) }, worker),
+  );
+  return loaded;
+}
+
+/** Every day of the trailing `days` window ending today (UTC), gaps filled with 0. */
+function buildCommitSeries(tally: Map<string, number>, days: number): ContributionDay[] {
+  const end = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+  const start = end - (days - 1) * DAY_MS;
+  return Array.from({ length: days }, (_, index) => {
+    const date = new Date(start + index * DAY_MS).toISOString().slice(0, 10);
+    return { date, contributionCount: tally.get(date) ?? 0 };
+  });
+}
+
+/**
+ * Commits per day over the trailing window, counted from repository history
+ * rather than GitHub's contribution calendar, so work in forks shows up.
+ */
+export async function fetchCommitDays(
+  username: string,
+  maxRepositories: number = MAX_COMMIT_SERIES_REPOS,
+  days: number = COMMIT_SERIES_MAX_DAYS,
+): Promise<CommitDaySeries> {
+  const token = requireGitHubToken();
+  const repoLimit = clampCount(
+    maxRepositories,
+    1,
+    MAX_COMMIT_SERIES_REPOS,
+    MAX_COMMIT_SERIES_REPOS,
+  );
+  const windowDays = clampCount(
+    days,
+    COMMIT_SERIES_MIN_DAYS,
+    COMMIT_SERIES_MAX_DAYS,
+    COMMIT_SERIES_MAX_DAYS,
+  );
+  const repos = await listCommitSeriesRepos(username, token, repoLimit);
+  // `since` filters on committer date, so two days of slack keeps commits whose
+  // authored date is inside the window but that were committed after it.
+  const windowStart =
+    Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`) - (windowDays - 1) * DAY_MS;
+  const since = new Date(windowStart - 2 * DAY_MS).toISOString();
+  const tally = new Map<string, number>();
+  const loaded =
+    repos.length > 0 ? await sweepCommitDays(repos, username, since, token, tally) : 0;
+  return {
+    days: buildCommitSeries(tally, windowDays),
+    repos: { loaded, total: repos.length },
+  };
 }

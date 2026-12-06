@@ -107,6 +107,16 @@ Apply with `?style=for-the-badge` on `/api/mini` or `/api/badge`. Works alongsid
 [![](https://ghstats.dev/api/sparkline?username=YOUR_USERNAME&days=30&width=420)](https://github.com/rowkavdev/GitHub-profile-stats)
 ```
 
+**Commit & contribution line (30--365 days)**
+
+[![](https://ghstats.dev/api/activity?username=rowkav09&metric=commits&days=365&theme=midnight)](https://github.com/rowkavdev/GitHub-profile-stats)
+
+```
+[![](https://ghstats.dev/api/activity?username=YOUR_USERNAME&metric=commits&days=365&theme=midnight)](https://github.com/rowkavdev/GitHub-profile-stats)
+```
+
+`metric=contributions` (the default) draws GitHub's own contribution calendar. `metric=commits` draws commits only -- and counts them in **forks** too, which is the thing the calendar silently leaves out ("the commits were made in a standalone repository, not a fork"). It lists each of your repositories' commits filtered to you, newest push first, so work inside a fork of somebody else's project still lands on the line.
+
 **Quick colour override**
 
 ```
@@ -161,6 +171,13 @@ Need tweaks? Use the on-page editor to toggle stats, themes, borders, titles, an
 
 - `days` (7--90), `width` (180--800), `height` (40--240), `line_color`, `fill_color`, `title`, `hide_border`, `border_radius`
 
+**Activity line ( /api/activity )**
+
+- `metric=contributions|commits` (default `contributions`). `commits` counts only commits you authored, forks included, and accepts `max_repos` (1--100, default 100) -- the newest-pushed repositories are the ones kept when you have more
+- `days` (30--365, default 365), `width` (360--1000, default 830), `height` (200--420, default 250)
+- `points=true|false` draws a dot per day (automatic: on for short windows, off when a year of them would only add bytes), `hide_stats=true` drops the total/streak row
+- `line_color`, `fill_color`, `title`, `theme`, `hide_border`, `border_radius`, palette overrides as above
+
 ---
 
 ## Themes
@@ -179,6 +196,7 @@ Default, Light, Radical, Tokyo Night, Dracula, Nord, Gruvbox, Catppuccin, Ocean,
 ## Cache policy
 
 - **`/api/card`** and **activity-oriented mini badges** (`commits`, `prs`, `issues`, `streak`, `week`, `contributions`) are cached for about **30 minutes** at the edge.
+- **`/api/activity`** follows that tier for `metric=contributions`; `metric=commits` reads one commit listing per repository instead, so it sits in the **6 hour** tier with a day of stale-while-revalidate.
 - **`/api/langs`**, **`/api/badge`**, and slower-moving mini badges like **`followers`** and **`repos`** are cached for about **6 hours** at the edge.
 - **`stars` mini badges** are cached for about **24 hours** at the edge.
 - **`/api/visits`** is intentionally uncached so counters increment on every request.
