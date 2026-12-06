@@ -1,3 +1,21 @@
+#### Near-zero telemetry fork of `rowkavdev/GitHub-profile-stats` , consistently bun audited for vulnerabilities.
+
+Render from cli anytime:
+
+```bash
+bun run svg --kinds card,activity --username CommanderTurtle --themes tokyonight --title-login --metric commits --days 365 --width 900 --height 420 --png
+```
+
+---
+
+<img width="auto" height="420" alt="card-CommanderTurtle-tokyonight" src="https://raw.githubusercontent.com/CommanderTurtle/Local-gh-profile-stats/37c459a4e6a7a1f5d7ea2868559769312cedabcf/card-CommanderTurtle-tokyonight.svg" />
+
+<img width="900" height="420" alt="card-CommanderTurtle-tokyonight" src="https://raw.githubusercontent.com/CommanderTurtle/Local-gh-profile-stats/37c459a4e6a7a1f5d7ea2868559769312cedabcf/activity-CommanderTurtle-commits-tokyonight.svg" />
+
+---
+
+<details><summary>View Upstream's Readme</summary>
+
 ![Users](https://ghstats.dev/api/badge)
 ![Repo Views](https://ghstats.dev/api/visits?username=rowkav09&repo=GitHub-profile-stats)
 [![24h Uptime](https://ghstats.dev/api/status/badge?period=24h)](https://ghstats.dev/status)
@@ -285,3 +303,5 @@ Inactive counters reset after expiration; active cards keep their totals. No
 existing keys are deleted during deployment. Untouched legacy keys have no TTL
 until their next view. Retention bounds lifetime, not the number of requests an
 attacker can make inside the 90-day window.
+
+</details>
