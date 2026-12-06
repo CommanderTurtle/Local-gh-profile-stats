@@ -10,7 +10,7 @@ export function loadRoute(relative, mocks = {}) {
   function load(file) {
     if (cache.has(file)) return cache.get(file).exports;
     const loadedModule = { exports: {} }; cache.set(file, loadedModule);
-    const output = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+    const output = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true, target: ts.ScriptTarget.ES2022 } }).outputText;
     const localRequire = (id) => {
       if (Object.hasOwn(mocks, id)) return mocks[id];
       if (id === 'next/server') return {};

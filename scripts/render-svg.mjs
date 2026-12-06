@@ -333,7 +333,7 @@ class LocalRequest {
     this.headers = new Headers();
   }
 }
-const routeMocks = { "next/server": { NextRequest: LocalRequest }, "node:path": { default: path } };
+const routeMocks = { "next/server": { NextRequest: LocalRequest } };
 // /api/status/badge calls /api/status over HTTP; answer it in-process.
 const upstreamFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
@@ -438,11 +438,7 @@ function routeName(kind, variant, ext) {
 const outDir = path.resolve(one(flags.out, "out"));
 mkdirSync(outDir, { recursive: true });
 // Only pulls in the @resvg/resvg-js native binding when a preview is asked for.
-// The transpiled lib does `require("node:path").default`, which has no `default`
-// under bun, so the loader is fed the interop shim the TypeScript emit expects.
-const svgToPng = flags.png
-  ? loadRoute("lib/svg-to-png.ts", { "node:path": { default: path } }).svgToPng
-  : null;
+const svgToPng = flags.png ? loadRoute("lib/svg-to-png.ts").svgToPng : null;
 // lang options come straight from the same shape the route builds.
 const langOptions = (params) => {
   const layout = LANG_CHART_LAYOUTS.includes(one(params.get("layout"), "")) ? params.get("layout") : "bar";
